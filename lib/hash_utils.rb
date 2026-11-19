@@ -27,6 +27,22 @@ module Statsig
       return Digest::MD5.base64digest(input_str)
     end
 
+    # Returns a copy where ASCII-8BIT (BINARY) strings are read as UTF-8, which is what json 2.6+
+    # did when generating. json 3.1 raises for non-ASCII BINARY strings, and Rack servers such as
+    # Puma pass header values (e.g. the User-Agent) as BINARY. Only used after generation fails.
+    def self.binary_strings_as_utf8(value)
+      case value
+      when String
+        value.encoding == Encoding::BINARY ? value.dup.force_encoding(Encoding::UTF_8) : value
+      when Hash
+        value.each_with_object({}) { |(k, v), copy| copy[binary_strings_as_utf8(k)] = binary_strings_as_utf8(v) }
+      when Array
+        value.map { |v| binary_strings_as_utf8(v) }
+      else
+        value
+      end
+    end
+
     def self.sortHash(input_hash)
       dictionary = input_hash.clone.sort_by { |key| key }.to_h;
       input_hash.each do |key, value|

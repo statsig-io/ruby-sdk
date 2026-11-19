@@ -107,6 +107,9 @@ class BaseTest < Minitest::Test
   end
 
   def teardown
+    Thread.list.each do |thread|
+      thread.join(5) if thread.name == Statsig::ErrorBoundary::REPORT_THREAD_NAME
+    end
     super
   end
 end

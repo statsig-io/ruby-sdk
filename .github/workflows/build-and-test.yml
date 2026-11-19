@@ -13,6 +13,13 @@ jobs:
       max-parallel: 1
       matrix:
         version: [3.2.0, 2.5.0]
+        include:
+          # json 3.x needs Ruby >= 2.7. A distinct version value adds a new job and leaves the
+          # existing job names, and the coverage steps keyed on '3.2.0', unchanged.
+          - version: '3.3'
+            json: '~> 3.1'
+    env:
+      STATSIG_TEST_JSON_VERSION: ${{ matrix.json }}
     steps:
       - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
       - name: Set up Ruby
@@ -24,6 +31,13 @@ jobs:
         run: |
           bundle config set --local without 'rubocop'
           bundle install
+
+      - name: Verify json gem version
+        if: ${{ matrix.json }}
+        # Check both ways the tests below run: plain `rake test` and `bundle exec rake parallel:test`.
+        run: |
+          ruby -rjson -e 'abort("expected json 3.x, got #{JSON::VERSION}") unless JSON::VERSION.start_with?("3.")'
+          bundle exec ruby -rjson -e 'abort("expected json 3.x, got #{JSON::VERSION}") unless JSON::VERSION.start_with?("3.")'
 
       - name: Run tests
         run: rake test

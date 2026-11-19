@@ -64,7 +64,12 @@ module Statsig
     def post_logs(events, error_boundary)
       url = @options.log_event_url
       event_count = events.length
-      json_body = JSON.generate({ events: events, statsigMetadata: Statsig.get_statsig_metadata })
+      payload = { events: events, statsigMetadata: Statsig.get_statsig_metadata }
+      json_body = begin
+        JSON.generate(payload, allow_duplicate_key: true)
+      rescue JSON::GeneratorError, EncodingError
+        JSON.generate(Statsig::HashUtils.binary_strings_as_utf8(payload), allow_duplicate_key: true)
+      end
       gzip = Zlib::GzipWriter.new(StringIO.new)
       gzip << json_body
 
@@ -76,8 +81,10 @@ module Statsig
         error_boundary.log_exception(e, tag: 'statsig::log_event_failed', extra: { eventCount: event_count, error: message }, force: true)
         return
       end
-    rescue StandardError
-
+    rescue StandardError => e
+      error = Statsig::ErrorBoundary.with_short_message(e)
+      puts "[Statsig]: Failed to log events: #{error.message}"
+      error_boundary.log_exception_async(error, tag: 'statsig::log_event_unexpected_error')
     end
 
     def get_id_lists(context)

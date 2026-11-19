@@ -89,7 +89,7 @@ class StatsigUser
   def initialize(user_hash)
     the_hash = user_hash
     begin
-      the_hash = JSON.parse(user_hash&.to_json || "")
+      the_hash = clone_user_hash(user_hash)
     rescue
       puts 'Failed to clone user hash'
     end
@@ -222,6 +222,15 @@ class StatsigUser
   def value_changed
     @dirty = true
   end 
+
+  # Deep copy through JSON, keeping json 2.6+ behavior on json 3: the last duplicate key wins and
+  # BINARY strings are read as UTF-8.
+  def clone_user_hash(user_hash)
+    JSON.parse(user_hash&.to_json(allow_duplicate_key: true) || "", allow_duplicate_key: true)
+  rescue JSON::GeneratorError, EncodingError
+    utf8_hash = Statsig::HashUtils.binary_strings_as_utf8(user_hash)
+    JSON.parse(utf8_hash.to_json(allow_duplicate_key: true), allow_duplicate_key: true)
+  end
 
   # Pulls fields from the user hash via Symbols and Strings
   def from_hash(user_hash, keys, type)

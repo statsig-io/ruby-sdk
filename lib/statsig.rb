@@ -8,7 +8,7 @@ module Statsig
   #
   # @param secret_key The server SDK key copied from console.statsig.com
   # @param options The StatsigOptions object used to configure the SDK
-  # @param error_callback A callback function, called if the initialize network call fails
+  # @param error_callback A callback function, called if the initialize network call fails or its response cannot be parsed
   def self.initialize(secret_key, options = nil, error_callback = nil)
     unless @shared_instance.nil?
       puts 'Statsig already initialized.'

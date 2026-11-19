@@ -61,17 +61,20 @@ module Statsig
         fallback_policy: :discard
       )
 
+      bootstrap_failure = nil
       unless @options.bootstrap_values.nil?
         if !@options.data_store.nil?
           puts 'data_store gets priority over bootstrap_values. bootstrap_values will be ignored'
         else
           tracker = @diagnostics.track('initialize','bootstrap', 'process')
           begin
-            if process_specs(options.bootstrap_values).nil?
+            bootstrap_failure = process_specs(options.bootstrap_values)
+            if bootstrap_failure.nil?
               @init_reason = EvaluationReason::BOOTSTRAP
+            else
+              reason = bootstrap_failure[:exception]&.message || bootstrap_failure[:reason]
+              puts "[Statsig]: Failed to process bootstrap_values: #{reason}"
             end
-          rescue StandardError
-            puts 'the provided bootstrapValues is not a valid JSON string'
           ensure
             tracker.end(success: @init_reason == EvaluationReason::BOOTSTRAP)
           end
@@ -90,6 +93,11 @@ module Statsig
         if !failure_details.nil?
           failure_details = download_config_specs_fallbacks('initialize', failure_details)
         end
+      end
+
+      # With nothing else to explain it (e.g. local_mode), report why bootstrap_values were not used.
+      if @init_reason == EvaluationReason::UNINITIALIZED && failure_details.nil?
+        failure_details = bootstrap_failure
       end
 
       @initial_config_sync_time = @last_config_sync_time == 0 ? -1 : @last_config_sync_time
@@ -290,6 +298,8 @@ module Statsig
             failure_details = process_specs(body)
             if failure_details.nil?
               @init_reason = EvaluationReason::NETWORK
+            elsif context == 'initialize'
+              error = failure_details[:exception]
             end
             tracker.end(success: @init_reason == EvaluationReason::NETWORK)
 
@@ -380,12 +390,12 @@ module Statsig
       end
 
       begin
-        specs_json = JSON.parse(specs_string, { symbolize_names: true })
+        specs_json = JSON.parse(specs_string, symbolize_names: true)
         return {reason: "PARSE_RESPONSE_ERROR"} unless specs_json.is_a? Hash
 
         hashed_sdk_key_used = specs_json[:hashed_sdk_key_used]
         unless hashed_sdk_key_used.nil? or hashed_sdk_key_used == Statsig::HashUtils.djb2(@secret_key)
-          err_boundary.log_exception(Statsig::InvalidSDKKeyResponse.new)
+          @error_boundary.log_exception_async(Statsig::InvalidSDKKeyResponse.new)
           return {reason: "PARSE_RESPONSE_ERROR"}
         end
 
@@ -421,7 +431,9 @@ module Statsig
           save_rulesets_to_storage_adapter(specs_string)
         end
       rescue StandardError => e
-        return {reason: "PARSE_RESPONSE_ERROR"}
+        error = Statsig::ErrorBoundary.with_short_message(e)
+        @error_boundary.log_exception_async(error, tag: 'process_specs')
+        return {reason: "PARSE_RESPONSE_ERROR", exception: error}
       end
       nil
     end

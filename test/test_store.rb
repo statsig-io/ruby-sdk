@@ -453,4 +453,100 @@ class TestStore < BaseTest
     logger&.shutdown
     net&.shutdown
   end
+
+  def test_3_process_specs_parses_valid_specs
+    store, logger, net = build_local_store
+    log_spy = Spy.on(@error_boundary, :log_exception_async)
+
+    result = store.send(:process_specs, JSON.generate(valid_specs))
+
+    assert_nil(result)
+    refute_nil(store.get_gate('gate_1'))
+    assert_empty(log_spy.calls)
+  ensure
+    store&.shutdown
+    logger&.shutdown
+    net&.shutdown
+  end
+
+  def test_3_process_specs_reports_parse_exceptions
+    store, logger, net = build_local_store
+    log_spy = Spy.on(@error_boundary, :log_exception_async)
+
+    result = store.send(:process_specs, '{not json')
+
+    assert_equal('PARSE_RESPONSE_ERROR', result[:reason])
+    assert_kind_of(JSON::ParserError, result[:exception])
+    assert_equal(1, log_spy.calls.size)
+    assert_kind_of(JSON::ParserError, log_spy.calls.first.args.first)
+  ensure
+    store&.shutdown
+    logger&.shutdown
+    net&.shutdown
+  end
+
+  def test_3_process_specs_reports_sdk_key_mismatch
+    store, logger, net = build_local_store
+    log_spy = Spy.on(@error_boundary, :log_exception_async)
+
+    result = store.send(:process_specs, JSON.generate(valid_specs('hashed_sdk_key_used' => 'another-key')))
+
+    assert_equal({ reason: 'PARSE_RESPONSE_ERROR' }, result)
+    assert_equal(1, log_spy.calls.size)
+    assert_kind_of(Statsig::InvalidSDKKeyResponse, log_spy.calls.first.args.first)
+  ensure
+    store&.shutdown
+    logger&.shutdown
+    net&.shutdown
+  end
+
+  def test_3_process_specs_does_not_report_invalid_payload_shape
+    store, logger, net = build_local_store
+    log_spy = Spy.on(@error_boundary, :log_exception_async)
+
+    result = store.send(:process_specs, JSON.generate({ 'has_updates' => false }))
+
+    assert_equal({ reason: 'PARSE_RESPONSE_ERROR' }, result)
+    assert_empty(log_spy.calls)
+  ensure
+    store&.shutdown
+    logger&.shutdown
+    net&.shutdown
+  end
+
+  def test_3_process_specs_keeps_reported_messages_short
+    store, logger, net = build_local_store
+    log_spy = Spy.on(@error_boundary, :log_exception_async)
+    # json < 2.10 copies the rest of the document into ParserError#message.
+    truncated_specs = JSON.generate(valid_specs('padding' => 'x' * 5_000))[0..-20]
+
+    result = store.send(:process_specs, truncated_specs)
+
+    assert_operator(result[:exception].message.length, :<=, Statsig::ErrorBoundary::MAX_MESSAGE_LENGTH)
+    assert_same(result[:exception], log_spy.calls.first.args.first)
+  ensure
+    store&.shutdown
+    logger&.shutdown
+    net&.shutdown
+  end
+
+  private
+
+  def build_local_store
+    options = StatsigOptions.new(local_mode: true, disable_rulesets_sync: true, disable_idlists_sync: true)
+    net = Statsig::Network.new('secret-abc', options, 1)
+    logger = Statsig::StatsigLogger.new(net, options, @error_boundary, @sdk_configs)
+    store = Statsig::SpecStore.new(net, options, nil, @diagnostics, @error_boundary, logger, 'secret-abc', @sdk_configs)
+    [store, logger, net]
+  end
+
+  def valid_specs(overrides = {})
+    {
+      'dynamic_configs' => {},
+      'feature_gates' => { 'gate_1' => { 'name' => 'gate_1' } },
+      'layer_configs' => {},
+      'has_updates' => true,
+      'time' => 1
+    }.merge(overrides)
+  end
 end

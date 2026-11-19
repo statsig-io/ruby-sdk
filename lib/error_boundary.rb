@@ -1,3 +1,4 @@
+require 'json'
 require_relative 'statsig_errors'
 
 $endpoint = 'https://statsigapi.net/v1/sdk_exception'
@@ -25,6 +26,45 @@ module Statsig
         res = recover.call
       end
       return res
+    end
+
+    MAX_MESSAGE_LENGTH = 200
+    REPORT_THREAD_NAME = 'statsig-error-report'.freeze
+
+    # Some exception messages embed the input: json < 2.10 ends ParserError#message with
+    # "at '<rest of the document>'". Returns a copy without the document and at most
+    # MAX_MESSAGE_LENGTH long, keeping the class and backtrace.
+    def self.with_short_message(exception)
+      original = exception.message.to_s
+      message = original
+      message = message.split(" at '", 2).first if exception.is_a?(JSON::ParserError)
+      message = message[0, MAX_MESSAGE_LENGTH]
+      return exception if message == original
+
+      short = exception.exception(message)
+      short.set_backtrace(exception.backtrace) if exception.backtrace
+      short
+    end
+
+    # Reports on a background thread so callers (initialize, config sync, flush) never wait
+    # on, or fail because of, the sdk_exception request.
+    def log_exception_async(exception, tag: nil, extra: {}, force: false)
+      return if @local_mode
+      return if @seen.include?(exception.class.name) && !force
+
+      thread = Thread.new do
+        begin
+          log_exception(exception, tag: tag, extra: extra, force: force)
+        rescue Exception # rubocop:disable Lint/RescueException
+          # Best effort only. This also covers non-StandardError exceptions such as WebMock's
+          # NetConnectNotAllowedError, which Thread.abort_on_exception would re-raise in the app.
+        end
+      end
+      thread.name = REPORT_THREAD_NAME
+      thread
+    rescue StandardError
+      # e.g. ThreadError when the process cannot create more threads. Reporting is optional.
+      nil
     end
 
     def log_exception(exception, tag: nil, extra: {}, force: false)
