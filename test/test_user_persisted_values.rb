@@ -245,6 +245,108 @@ class TestUserPersistedValues < BaseTest
     assert_equal(0, exp.get(:nonexistent_key, 0))
   end
 
+  def test_persisted_values_include_server_core_field_names
+    persistent_storage_adapter = initialize_with_storage_adapter
+
+    get_sticky_experiment(@user_in_test, 'the_allocated_experiment')
+
+    stored = stored_entry(persistent_storage_adapter, @user_in_test, 'the_allocated_experiment')
+    assert_equal(true, stored['gate_value'])
+    assert_equal(stored['gate_value'], stored['value'])
+    refute_nil(stored['config_sync_time'])
+    assert_equal(stored['config_sync_time'], stored['time'])
+    refute_nil(stored['init_time'])
+  end
+
+  def test_server_core_written_values_are_served_as_persisted
+    persistent_storage_adapter = initialize_with_storage_adapter
+    # Shape written by Server Core SDKs: `value`/`time` instead of `gate_value`/`config_sync_time`, no `id_type`.
+    persistent_storage_adapter.store["#{@user_in_control.user_id}:userID"] = JSON.generate(
+      'the_allocated_experiment' => {
+        'value' => true,
+        'json_value' => { 'an_int' => 99 },
+        'rule_id' => 'core_rule_id',
+        'group_name' => 'Test',
+        'secondary_exposures' => [],
+        'undelegated_secondary_exposures' => [],
+        'config_delegate' => nil,
+        'explicit_parameters' => nil,
+        'time' => 1_700_000_000_000,
+        'config_version' => 1
+      }
+    )
+
+    exp = get_sticky_experiment(@user_in_control, 'the_allocated_experiment')
+
+    assert_equal(Statsig::EvaluationReason::PERSISTED, exp.evaluation_details&.reason)
+    assert_equal('Test', exp.group_name)
+    assert_equal('core_rule_id', exp.rule_id)
+    assert_equal(99, exp.value[:an_int])
+    assert_equal('userID', exp.id_type)
+    assert_equal(1_700_000_000_000, exp.evaluation_details.config_sync_time)
+  end
+
+  def test_sticky_value_saved_in_process_is_served_on_next_evaluation
+    persistent_storage_adapter = initialize_with_storage_adapter
+    # Seed storage so the user's persisted values are cached in-process before the new assignment is added.
+    persistent_storage_adapter.store["#{@user_in_test.user_id}:userID"] = JSON.generate(
+      'another_allocated_experiment_still_active' => { 'gate_value' => true, 'group_name' => 'Control' }
+    )
+
+    exp = get_sticky_experiment(@user_in_test, 'the_allocated_experiment')
+    assert_equal(Statsig::EvaluationReason::BOOTSTRAP, exp.evaluation_details&.reason)
+
+    exp = get_sticky_experiment(@user_in_test, 'the_allocated_experiment')
+    assert_equal(Statsig::EvaluationReason::PERSISTED, exp.evaluation_details&.reason)
+    assert_equal('Test', exp.group_name)
+    refute_empty(exp.value)
+  end
+
+  def test_sticky_values_saved_with_evaluation_details_disabled
+    persistent_storage_adapter = initialize_with_storage_adapter
+
+    exp = Statsig.get_experiment(
+      @user_in_control,
+      'the_allocated_experiment',
+      Statsig::GetExperimentOptions.new(
+        user_persisted_values: Statsig.get_user_persisted_values(@user_in_control, 'userID'),
+        disable_evaluation_details: true
+      )
+    )
+
+    assert_equal('Control', exp.group_name)
+    stored = stored_entry(persistent_storage_adapter, @user_in_control, 'the_allocated_experiment')
+    assert_equal('Control', stored['group_name'])
+    assert_equal(true, stored['value'])
+  end
+
+  private
+
+  def initialize_with_storage_adapter
+    persistent_storage_adapter = DummyPersistentStorageAdapter.new
+    Statsig.initialize(
+      'secret-key',
+      StatsigOptions.new(
+        bootstrap_values: @json_file,
+        user_persistent_storage: persistent_storage_adapter,
+        local_mode: true
+      )
+    )
+    persistent_storage_adapter
+  end
+
+  def get_sticky_experiment(user, experiment_name)
+    Statsig.get_experiment(
+      user,
+      experiment_name,
+      Statsig::GetExperimentOptions.new(user_persisted_values: Statsig.get_user_persisted_values(user, 'userID'))
+    )
+  end
+
+  def stored_entry(persistent_storage_adapter, user, experiment_name)
+    JSON.parse(persistent_storage_adapter.store["#{user.user_id}:userID"])[experiment_name]
+  end
+
   class InvalidPersistentStorageAdapter < Statsig::Interfaces::IUserPersistentStorage
     def load(key)
       raise 'Error in persistent storage adapter load'

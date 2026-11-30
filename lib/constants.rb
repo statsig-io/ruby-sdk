@@ -68,6 +68,10 @@ module Statsig
     TARGET_APP_IDS = 'target_app_ids'.freeze
     CONFIG_SYNC_TIME = 'config_sync_time'.freeze
     INIT_TIME = 'init_time'.freeze
+    OVERRIDE_CONFIG_NAME = 'override_config_name'.freeze
+    # Field names used by Statsig Server Core SDKs for the same values
+    VALUE = 'value'.freeze
+    TIME = 'time'.freeze
 
     # Spec Types
     TYPE_FEATURE_GATE = 'feature_gate'.freeze

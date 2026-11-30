@@ -1,3 +1,5 @@
+require_relative 'constants'
+
 module Statsig
   class ConfigResult
 
@@ -78,18 +80,24 @@ module Statsig
       from_hash(config_name, sticky_values)
     end
 
+    # Persisted (sticky) value for this result. String keys match how values are read
+    # back from storage. `value` and `time` duplicate `gate_value` and `config_sync_time`
+    # under the names Server Core SDKs read, so a store can be shared with them.
     def to_hash
+      config_sync_time = @evaluation_details&.config_sync_time
       {
-        json_value: @json_value,
-        gate_value: @gate_value,
-        rule_id: @rule_id,
-        secondary_exposures: @secondary_exposures,
-        config_sync_time: @evaluation_details.config_sync_time,
-        init_time: @init_time,
-        group_name: @group_name,
-        id_type: @id_type,
-        target_app_ids: @target_app_ids,
-        override_config_name: @override_config_name
+        Const::JSON_VALUE => @json_value,
+        Const::GATE_VALUE => @gate_value,
+        Const::VALUE => @gate_value,
+        Const::RULE_ID => @rule_id,
+        Const::SECONDARY_EXPOSURES => @secondary_exposures,
+        Const::CONFIG_SYNC_TIME => config_sync_time,
+        Const::TIME => config_sync_time,
+        Const::INIT_TIME => @evaluation_details&.init_time,
+        Const::GROUP_NAME => @group_name,
+        Const::ID_TYPE => @id_type,
+        Const::TARGET_APP_IDS => @target_app_ids,
+        Const::OVERRIDE_CONFIG_NAME => @override_config_name
       }
     end
   end

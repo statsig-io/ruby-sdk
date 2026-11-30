@@ -224,16 +224,17 @@ module Statsig
       if !user_persisted_values.nil? && config[:isActive] == true
         sticky_values = user_persisted_values[config_name]
         unless sticky_values.nil?
-          end_result.gate_value = sticky_values[Statsig::Const::GATE_VALUE]
+          # Entries written by Server Core SDKs use `value`/`time` and omit `id_type`.
+          end_result.gate_value = value_or_fallback(sticky_values, Statsig::Const::GATE_VALUE, Statsig::Const::VALUE)
           end_result.json_value = sticky_values[Statsig::Const::JSON_VALUE]
           end_result.rule_id = sticky_values[Statsig::Const::RULE_ID]
           end_result.secondary_exposures = sticky_values[Statsig::Const::SECONDARY_EXPOSURES]
           end_result.group_name = sticky_values[Statsig::Const::GROUP_NAME]
-          end_result.id_type = sticky_values[Statsig::Const::ID_TYPE]
+          end_result.id_type = sticky_values[Statsig::Const::ID_TYPE] || config[:idType]
           end_result.target_app_ids = sticky_values[Statsig::Const::TARGET_APP_IDS]
           unless end_result.disable_evaluation_details
             end_result.evaluation_details = EvaluationDetails.persisted(
-              sticky_values[Statsig::Const::CONFIG_SYNC_TIME],
+              value_or_fallback(sticky_values, Statsig::Const::CONFIG_SYNC_TIME, Statsig::Const::TIME),
               sticky_values[Statsig::Const::INIT_TIME]
             )
           end
@@ -252,6 +253,12 @@ module Statsig
         @persistent_storage_utils.remove_experiment_from_storage(user, config[:idType], config_name)
         eval_spec(config_name, user, config, end_result)
       end
+    end
+
+    # `||` is avoided so a stored `false` is not replaced by the fallback.
+    def value_or_fallback(hash, key, fallback_key)
+      value = hash[key]
+      value.nil? ? hash[fallback_key] : value
     end
 
     def eval_cmab(config_name, user, end_result)
