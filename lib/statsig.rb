@@ -410,7 +410,7 @@ module Statsig
   def self.get_statsig_metadata
     {
       'sdkType' => 'ruby-server',
-      'sdkVersion' => '2.9.6',
+      'sdkVersion' => '2.9.7',
       'languageVersion' => RUBY_VERSION
     }
   end
