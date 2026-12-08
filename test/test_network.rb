@@ -44,10 +44,6 @@ class FakeHTTPResponse
     @body = FakeHTTPBody.new(body)
   end
 
-  def [](key)
-    @headers[key]
-  end
-
   def code
     @status.code
   end
