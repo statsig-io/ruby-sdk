@@ -18,8 +18,16 @@ jobs:
           # existing job names, and the coverage steps keyed on '3.2.0', unchanged.
           - version: '3.3'
             json: '~> 3.1'
+          # The gemspec allows http 4.4 to 6.x, and unpinned jobs resolve the newest. These pin
+          # http 5 and http 6 on a modern Ruby (http 6 needs Ruby >= 3.2). Distinct version values
+          # add new jobs and leave the existing job names unchanged.
+          - version: '3.2'
+            http: '~> 5.0'
+          - version: '3.4'
+            http: '~> 6.0'
     env:
       STATSIG_TEST_JSON_VERSION: ${{ matrix.json }}
+      STATSIG_TEST_HTTP_VERSION: ${{ matrix.http }}
     steps:
       - uses: actions/checkout@ee0669bd1cc54295c223e0bb666b733df41de1c5 # v2
       - name: Set up Ruby
@@ -38,6 +46,13 @@ jobs:
         run: |
           ruby -rjson -e 'abort("expected json 3.x, got #{JSON::VERSION}") unless JSON::VERSION.start_with?("3.")'
           bundle exec ruby -rjson -e 'abort("expected json 3.x, got #{JSON::VERSION}") unless JSON::VERSION.start_with?("3.")'
+
+      - name: Verify http gem version
+        if: ${{ matrix.http }}
+        # Check both ways the tests below run: plain `rake test` and `bundle exec rake parallel:test`.
+        run: |
+          ruby -rhttp -e 'expected = ENV.fetch("STATSIG_TEST_HTTP_VERSION")[/\d+/]; abort("expected http #{expected}.x, got #{HTTP::VERSION}") unless HTTP::VERSION.start_with?("#{expected}.")'
+          bundle exec ruby -rhttp -e 'expected = ENV.fetch("STATSIG_TEST_HTTP_VERSION")[/\d+/]; abort("expected http #{expected}.x, got #{HTTP::VERSION}") unless HTTP::VERSION.start_with?("#{expected}.")'
 
       - name: Run tests
         run: rake test
